@@ -92,7 +92,7 @@
 <body>
     <div class="container-fluid">
         <h1>⚡ Electricity Price Dashboard</h1>
-        
+
         <div id="loadingMessage" class="loading">
             <div class="spinner-border text-light" role="status">
                 <span class="visually-hidden">Loading...</span>
@@ -107,7 +107,7 @@
         </div>
 
         <div id="errorMessage" class="alert alert-danger" style="display: none;" role="alert"></div>
-        
+
         <div id="dashboard" style="display: none;">
             <div class="row">
                 <div class="col-lg-3 col-md-6">
@@ -172,6 +172,7 @@
         var priceData = [];
         var loadTimeout;
         var refreshInterval;
+        var refreshTimeout;
 
         function getCurrentDateString() {
             var now = new Date();
@@ -195,7 +196,7 @@
         function loadPriceData() {
             var dateInfo = getCurrentDateString();
             var url = 'https://www.elprisetjustnu.se/api/v1/prices/' + dateInfo.formatted + '_' + currentRegion + '.json';
-            
+
             console.log('Fetching data from:', url);
             $('#apiUrl').text('API: ' + url);
             $('#loadingMessage').show();
@@ -221,7 +222,7 @@
                             $('#loadingMessage').hide();
                             $('#canvasWarning').hide();
                             $('#dashboard').show();
-                            
+
                             if (data && data.length > 0) {
                                 var dateFormatted = formatDate(data[0].time_start);
                                 $('#chartSubtitle').text(dateFormatted);
@@ -268,7 +269,7 @@
             var priceKey = currentCurrency === 'SEK' ? 'SEK_per_kWh' : 'EUR_per_kWh';
             var now = new Date();
             var currentPriceIndex = -1;
-            
+
             for (var i = 0; i < priceData.length; i++) {
                 var startTime = new Date(priceData[i].time_start);
                 var endTime = new Date(priceData[i].time_end);
@@ -277,7 +278,7 @@
                     break;
                 }
             }
-            
+
             var times = priceData.map(function(d) {
                 var date = new Date(d.time_start);
                 var hours = date.getHours();
@@ -322,7 +323,7 @@
                         var eh = timeEnd.getHours();
                         var em = timeEnd.getMinutes();
                         var timeRange = (sh < 10 ? '0' : '') + sh + ':' + (sm < 10 ? '0' : '') + sm + ' - ' + (eh < 10 ? '0' : '') + eh + ':' + (em < 10 ? '0' : '') + em;
-                        
+
                         return timeRange + '<br/>' + params[0].marker + params[0].seriesName + ': ' + params[0].value.toFixed(5) + ' ' + currentCurrency;
                     }
                 },
@@ -367,7 +368,7 @@
                         return {
                             value: price,
                             itemStyle: {
-                                color: price <= avgPrice 
+                                color: price <= avgPrice
                                     ? new echarts.graphic.LinearGradient(0, 1, 0, 0, [
                                         { offset: 0, color: 'rgba(16, 185, 129, 0.3)' },
                                         { offset: 1, color: 'rgba(16, 185, 129, 0.8)' }
@@ -417,18 +418,41 @@
 
             chart.setOption(option);
             updateStats(prices);
-            
-            clearInterval(refreshInterval);
-            refreshInterval = setInterval(function() {
-                console.log('Auto-refreshing chart...');
+
+            clearTimeout(refreshTimeout);
+            scheduleNextRefresh();
+        }
+
+        function scheduleNextRefresh() {
+            var now = new Date();
+            var minutes = now.getMinutes();
+            var seconds = now.getSeconds();
+            var milliseconds = now.getMilliseconds();
+
+            var minutesToNext = 15 - (minutes % 15);
+            if (minutesToNext === 15 && seconds === 0 && milliseconds === 0) {
+                minutesToNext = 0;
+            }
+
+            var millisecondsToNext = (minutesToNext * 60 - seconds) * 1000 - milliseconds;
+
+            if (millisecondsToNext <= 0) {
+                millisecondsToNext = 1000;
+            }
+
+            console.log('Next refresh in', Math.round(millisecondsToNext / 1000), 'seconds at',
+                new Date(now.getTime() + millisecondsToNext).toLocaleTimeString());
+
+            refreshTimeout = setTimeout(function() {
+                console.log('Auto-refreshing chart at', new Date().toLocaleTimeString());
                 updateChart();
-            }, 15 * 60 * 1000);
+            }, millisecondsToNext);
         }
 
         function updateStats(prices) {
             var now = new Date();
             var currentPriceIndex = 0;
-            
+
             for (var i = 0; i < priceData.length; i++) {
                 var startTime = new Date(priceData[i].time_start);
                 var endTime = new Date(priceData[i].time_end);
@@ -437,7 +461,7 @@
                     break;
                 }
             }
-            
+
             var current = prices[currentPriceIndex];
             var sum = 0;
             for (var i = 0; i < prices.length; i++) {
