@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Electricity Price Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.4.3/echarts.min.js"></script>
+    <style>
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .dashboard-card {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 15px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+            padding: 30px;
+            margin-bottom: 20px;
+        }
+        .stat-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 10px;
+            padding: 20px;
+            text-align: center;
+            margin-bottom: 15px;
+        }
+        .stat-value {
+            font-size: 2rem;
+            font-weight: bold;
+            margin: 10px 0;
+        }
+        .stat-label {
+            font-size: 0.9rem;
+            opacity: 0.9;
+        }
+        #chartContainer {
+            width: 100%;
+            height: 500px;
+        }
+        .btn-currency, .btn-region {
+            margin: 5px;
+        }
+        h1 {
+            color: white;
+            text-align: center;
+            margin-bottom: 30px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+        }
+        .loading {
+            text-align: center;
+            padding: 50px;
+            color: white;
+            font-size: 1.2rem;
+        }
+        .spinner-border {
+            margin-bottom: 20px;
+        }
+        .alert {
+            margin: 20px;
+        }
+        .footer-credit {
+            text-align: center;
+            margin-top: 20px;
+            color: white;
+        }
+        .footer-credit a {
+            color: white;
+            text-decoration: underline;
+        }
+        .debug-info {
+            background: rgba(255,255,255,0.1);
+            padding: 10px;
+            border-radius: 5px;
+            margin-top: 10px;
+            color: white;
+            font-size: 0.9rem;
+        }
+        .info-box {
+            background: rgba(255,255,255,0.2);
+            padding: 15px;
+            border-radius: 10px;
+            color: white;
+            margin: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid">
+        <h1>⚡ Electricity Price Dashboard</h1>
+        
+        <div id="loadingMessage" class="loading">
+            <div class="spinner-border text-light" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <div>Loading electricity prices...</div>
+            <div id="apiUrl" class="debug-info"></div>
+        </div>
+
+        <div id="canvasWarning" class="info-box" style="display: none;">
+            <strong>ℹ️ Canvas Environment Detected</strong><br>
+            The Claude Canvas environment may block external API calls. If you see this message for more than a few seconds, please download this HTML file and open it directly in your browser (Chrome, Firefox, etc.) for full functionality.
+        </div>
+
+        <div id="errorMessage" class="alert alert-danger" style="display: none;" role="alert"></div>
+        
+        <div id="dashboard" style="display: none;">
+            <div class="row">
+                <div class="col-lg-3 col-md-6">
+                    <div class="stat-card">
+                        <div class="stat-label">Current Price</div>
+                        <div class="stat-value" id="currentPrice">-</div>
+                    </div>
+                </div>
+                <div class="col-lg-3 col-md-6">
+                    <div class="stat-card">
+                        <div class="stat-label">Average Price</div>
+                        <div class="stat-value" id="avgPrice">-</div>
+                    </div>
+                </div>
+                <div class="col-lg-3 col-md-6">
+                    <div class="stat-card">
+                        <div class="stat-label">Lowest Price</div>
+                        <div class="stat-value" id="minPrice">-</div>
+                    </div>
+                </div>
+                <div class="col-lg-3 col-md-6">
+                    <div class="stat-card">
+                        <div class="stat-label">Highest Price</div>
+                        <div class="stat-value" id="maxPrice">-</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="dashboard-card">
+                <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap">
+                    <div>
+                        <h3 id="chartTitle">Price Chart</h3>
+                        <small id="chartSubtitle" class="text-muted"></small>
+                    </div>
+                    <div>
+                        <div class="mb-2">
+                            <button class="btn btn-sm btn-primary btn-region active" data-region="SE3">SE3 Stockholm</button>
+                            <button class="btn btn-sm btn-outline-primary btn-region" data-region="SE1">SE1 Luleå</button>
+                            <button class="btn btn-sm btn-outline-primary btn-region" data-region="SE2">SE2 Sundsvall</button>
+                            <button class="btn btn-sm btn-outline-primary btn-region" data-region="SE4">SE4 Malmö</button>
+                        </div>
+                        <div>
+                            <button class="btn btn-sm btn-primary btn-currency active" data-currency="SEK">SEK</button>
+                            <button class="btn btn-sm btn-outline-primary btn-currency" data-currency="EUR">EUR</button>
+                        </div>
+                    </div>
+                </div>
+                <div id="chartContainer"></div>
+            </div>
+        </div>
+
+        <div class="footer-credit">
+            <p>Elpriser tillhandahålls av <a href="https://www.elprisetjustnu.se" target="_blank">Elpriset just nu.se</a></p>
+            <p><small>For best experience, download and open this file in your browser</small></p>
+        </div>
+    </div>
+
+    <script>
+        var chart;
+        var currentCurrency = 'SEK';
+        var currentRegion = 'SE3';
+        var priceData = [];
+        var loadTimeout;
+        var refreshInterval;
+
+        function getCurrentDateString() {
+            var now = new Date();
+            var year = now.getFullYear();
+            var month = String(now.getMonth() + 1).padStart(2, '0');
+            var day = String(now.getDate()).padStart(2, '0');
+            return {
+                year: year,
+                month: month,
+                day: day,
+                formatted: year + '/' + month + '-' + day
+            };
+        }
+
+        function formatDate(dateStr) {
+            var date = new Date(dateStr);
+            var months = ['januari', 'februari', 'mars', 'april', 'maj', 'juni', 'juli', 'augusti', 'september', 'oktober', 'november', 'december'];
+            return date.getDate() + ' ' + months[date.getMonth()] + ' ' + date.getFullYear();
+        }
+
+        function loadPriceData() {
+            var dateInfo = getCurrentDateString();
+            var url = 'https://www.elprisetjustnu.se/api/v1/prices/' + dateInfo.formatted + '_' + currentRegion + '.json';
+            
+            console.log('Fetching data from:', url);
+            $('#apiUrl').text('API: ' + url);
+            $('#loadingMessage').show();
+            $('#errorMessage').hide();
+            $('#dashboard').hide();
+            $('#canvasWarning').hide();
+
+            clearTimeout(loadTimeout);
+            loadTimeout = setTimeout(function() {
+                $('#canvasWarning').show();
+            }, 3000);
+
+            var xhr = new XMLHttpRequest();
+            xhr.open('GET', url, true);
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState === 4) {
+                    clearTimeout(loadTimeout);
+                    if (xhr.status === 200) {
+                        try {
+                            var data = JSON.parse(xhr.responseText);
+                            console.log('Data received:', data.length, 'entries');
+                            priceData = data;
+                            $('#loadingMessage').hide();
+                            $('#canvasWarning').hide();
+                            $('#dashboard').show();
+                            
+                            if (data && data.length > 0) {
+                                var dateFormatted = formatDate(data[0].time_start);
+                                $('#chartSubtitle').text(dateFormatted);
+                                initChart();
+                                updateChart();
+                            } else {
+                                showError('No price data available for today.');
+                            }
+                        } catch (e) {
+                            console.error('Parse error:', e);
+                            showError('Failed to parse data: ' + e.message);
+                        }
+                    } else {
+                        console.error('Error loading data. Status:', xhr.status);
+                        $('#loadingMessage').hide();
+                        showError('Failed to load electricity prices (HTTP ' + xhr.status + '). Please download this HTML file and open it directly in your browser for full functionality.');
+                    }
+                }
+            };
+            xhr.onerror = function() {
+                clearTimeout(loadTimeout);
+                console.error('Network error');
+                $('#loadingMessage').hide();
+                showError('Network error. The Canvas environment may be blocking external requests. Please download this HTML file and open it directly in your browser.');
+            };
+            xhr.send();
+        }
+
+        function showError(message) {
+            $('#errorMessage').html(message).show();
+        }
+
+        function initChart() {
+            if (chart) {
+                chart.dispose();
+            }
+            chart = echarts.init(document.getElementById('chartContainer'));
+            chart.setOption({ animation: false });
+        }
+
+        function updateChart() {
+            if (!priceData || priceData.length === 0) return;
+
+            var priceKey = currentCurrency === 'SEK' ? 'SEK_per_kWh' : 'EUR_per_kWh';
+            var now = new Date();
+            var currentPriceIndex = -1;
+            
+            for (var i = 0; i < priceData.length; i++) {
+                var startTime = new Date(priceData[i].time_start);
+                var endTime = new Date(priceData[i].time_end);
+                if (now >= startTime && now < endTime) {
+                    currentPriceIndex = i;
+                    break;
+                }
+            }
+            
+            var times = priceData.map(function(d) {
+                var date = new Date(d.time_start);
+                var hours = date.getHours();
+                var minutes = date.getMinutes();
+                var timeStr = (hours < 10 ? '0' : '') + hours + ':' + (minutes < 10 ? '0' : '') + minutes;
+                return timeStr;
+            });
+            var prices = priceData.map(function(d) {
+                return d[priceKey];
+            });
+
+            var sum = 0;
+            for (var i = 0; i < prices.length; i++) {
+                sum += prices[i];
+            }
+            var avgPrice = sum / prices.length;
+            var avgLine = [];
+            for (var i = 0; i < prices.length; i++) {
+                avgLine.push(avgPrice);
+            }
+
+            console.log('Current price index:', currentPriceIndex);
+            console.log('Average price:', avgPrice);
+
+            var chartDate = formatDate(priceData[0].time_start);
+
+            var option = {
+                animation: false,
+                title: {
+                    text: 'Electricity Price per kWh (' + currentCurrency + ') - ' + chartDate,
+                    left: 'center',
+                    textStyle: { fontSize: 16 }
+                },
+                tooltip: {
+                    trigger: 'axis',
+                    formatter: function(params) {
+                        var idx = params[0].dataIndex;
+                        var timeStart = new Date(priceData[idx].time_start);
+                        var timeEnd = new Date(priceData[idx].time_end);
+                        var sh = timeStart.getHours();
+                        var sm = timeStart.getMinutes();
+                        var eh = timeEnd.getHours();
+                        var em = timeEnd.getMinutes();
+                        var timeRange = (sh < 10 ? '0' : '') + sh + ':' + (sm < 10 ? '0' : '') + sm + ' - ' + (eh < 10 ? '0' : '') + eh + ':' + (em < 10 ? '0' : '') + em;
+                        
+                        return timeRange + '<br/>' + params[0].marker + params[0].seriesName + ': ' + params[0].value.toFixed(5) + ' ' + currentCurrency;
+                    }
+                },
+                grid: {
+                    left: '3%',
+                    right: '4%',
+                    bottom: '3%',
+                    containLabel: true
+                },
+                xAxis: {
+                    type: 'category',
+                    data: times,
+                    axisLabel: {
+                        rotate: 45,
+                        interval: priceData.length > 50 ? 11 : 3,
+                        formatter: function(value, index) {
+                            if (index === currentPriceIndex) {
+                                return '{current|' + value + '}';
+                            }
+                            return value;
+                        },
+                        rich: {
+                            current: {
+                                fontWeight: 'bold',
+                                color: '#ff6b6b',
+                                fontSize: 14
+                            }
+                        }
+                    }
+                },
+                yAxis: {
+                    type: 'value',
+                    name: currentCurrency + '/kWh',
+                    axisLabel: {
+                        formatter: '{value}'
+                    }
+                },
+                series: [{
+                    name: 'Price',
+                    type: 'bar',
+                    data: prices.map(function(price, idx) {
+                        return {
+                            value: price,
+                            itemStyle: {
+                                color: price <= avgPrice 
+                                    ? new echarts.graphic.LinearGradient(0, 1, 0, 0, [
+                                        { offset: 0, color: 'rgba(16, 185, 129, 0.3)' },
+                                        { offset: 1, color: 'rgba(16, 185, 129, 0.8)' }
+                                    ])
+                                    : new echarts.graphic.LinearGradient(0, 1, 0, 0, [
+                                        { offset: 0, color: 'rgba(239, 68, 68, 0.3)' },
+                                        { offset: 1, color: 'rgba(239, 68, 68, 0.8)' }
+                                    ]),
+                                borderColor: price <= avgPrice ? '#10b981' : '#ef4444',
+                                borderWidth: idx === currentPriceIndex ? 3 : 0
+                            }
+                        };
+                    }),
+                    barWidth: '90%',
+                    z: 2,
+                    markPoint: {
+                        data: currentPriceIndex >= 0 ? [{
+                            coord: [currentPriceIndex, prices[currentPriceIndex]],
+                            symbol: 'pin',
+                            symbolSize: 50,
+                            itemStyle: {
+                                color: '#ff6b6b'
+                            },
+                            label: {
+                                show: true,
+                                formatter: 'NOW',
+                                color: '#fff',
+                                fontSize: 10,
+                                fontWeight: 'bold'
+                            }
+                        }] : []
+                    }
+                }, {
+                    name: 'Average',
+                    type: 'line',
+                    data: avgLine,
+                    lineStyle: {
+                        type: 'dashed',
+                        color: '#ffa500',
+                        width: 3
+                    },
+                    itemStyle: { color: '#ffa500' },
+                    symbol: 'none',
+                    z: 3
+                }]
+            };
+
+            chart.setOption(option);
+            updateStats(prices);
+            
+            clearInterval(refreshInterval);
+            refreshInterval = setInterval(function() {
+                console.log('Auto-refreshing chart...');
+                updateChart();
+            }, 15 * 60 * 1000);
+        }
+
+        function updateStats(prices) {
+            var now = new Date();
+            var currentPriceIndex = 0;
+            
+            for (var i = 0; i < priceData.length; i++) {
+                var startTime = new Date(priceData[i].time_start);
+                var endTime = new Date(priceData[i].time_end);
+                if (now >= startTime && now < endTime) {
+                    currentPriceIndex = i;
+                    break;
+                }
+            }
+            
+            var current = prices[currentPriceIndex];
+            var sum = 0;
+            for (var i = 0; i < prices.length; i++) {
+                sum += prices[i];
+            }
+            var avg = sum / prices.length;
+            var min = Math.min.apply(null, prices);
+            var max = Math.max.apply(null, prices);
+            var symbol = currentCurrency === 'SEK' ? ' kr' : ' €';
+
+            $('#currentPrice').text(current.toFixed(4) + symbol);
+            $('#avgPrice').text(avg.toFixed(4) + symbol);
+            $('#minPrice').text(min.toFixed(4) + symbol);
+            $('#maxPrice').text(max.toFixed(4) + symbol);
+        }
+
+        $(document).ready(function() {
+            console.log('Dashboard initialized');
+            loadPriceData();
+
+            $('.btn-currency').click(function() {
+                currentCurrency = $(this).data('currency');
+                $('.btn-currency').removeClass('active btn-primary').addClass('btn-outline-primary');
+                $(this).removeClass('btn-outline-primary').addClass('btn-primary active');
+                updateChart();
+            });
+
+            $('.btn-region').click(function() {
+                currentRegion = $(this).data('region');
+                $('.btn-region').removeClass('active btn-primary').addClass('btn-outline-primary');
+                $(this).removeClass('btn-outline-primary').addClass('btn-primary active');
+                loadPriceData();
+            });
+
+            $(window).resize(function() {
+                if (chart) {
+                    chart.resize();
+                }
+            });
+        });
+    </script>
+</body>
+</html>
