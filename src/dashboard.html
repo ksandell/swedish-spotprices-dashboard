@@ -6,6 +6,8 @@
     <title>Electricity Price Dashboard</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.4/moment.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.4/locale/sv.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.4.3/echarts.min.js"></script>
     <style>
         body {
@@ -173,12 +175,15 @@
         var loadTimeout;
         var refreshInterval;
         var refreshTimeout;
+        var currentDate = null;
+
+        moment.locale('sv');
 
         function getCurrentDateString() {
-            var now = new Date();
-            var year = now.getFullYear();
-            var month = String(now.getMonth() + 1).padStart(2, '0');
-            var day = String(now.getDate()).padStart(2, '0');
+            var now = moment();
+            var year = now.format('YYYY');
+            var month = now.format('MM');
+            var day = now.format('DD');
             return {
                 year: year,
                 month: month,
@@ -188,14 +193,15 @@
         }
 
         function formatDate(dateStr) {
-            var date = new Date(dateStr);
-            var months = ['januari', 'februari', 'mars', 'april', 'maj', 'juni', 'juli', 'augusti', 'september', 'oktober', 'november', 'december'];
-            return date.getDate() + ' ' + months[date.getMonth()] + ' ' + date.getFullYear();
+            return moment(dateStr).format('D MMMM YYYY');
         }
 
         function loadPriceData() {
+            var now = moment();
             var dateInfo = getCurrentDateString();
             var url = 'https://www.elprisetjustnu.se/api/v1/prices/' + dateInfo.formatted + '_' + currentRegion + '.json';
+
+            currentDate = now.format('YYYY-MM-DD');
 
             console.log('Fetching data from:', url);
             $('#apiUrl').text('API: ' + url);
@@ -267,24 +273,20 @@
             if (!priceData || priceData.length === 0) return;
 
             var priceKey = currentCurrency === 'SEK' ? 'SEK_per_kWh' : 'EUR_per_kWh';
-            var now = new Date();
+            var now = moment();
             var currentPriceIndex = -1;
 
             for (var i = 0; i < priceData.length; i++) {
-                var startTime = new Date(priceData[i].time_start);
-                var endTime = new Date(priceData[i].time_end);
-                if (now >= startTime && now < endTime) {
+                var startTime = moment(priceData[i].time_start);
+                var endTime = moment(priceData[i].time_end);
+                if (now.isSameOrAfter(startTime) && now.isBefore(endTime)) {
                     currentPriceIndex = i;
                     break;
                 }
             }
 
             var times = priceData.map(function(d) {
-                var date = new Date(d.time_start);
-                var hours = date.getHours();
-                var minutes = date.getMinutes();
-                var timeStr = (hours < 10 ? '0' : '') + hours + ':' + (minutes < 10 ? '0' : '') + minutes;
-                return timeStr;
+                return moment(d.time_start).format('HH:mm');
             });
             var prices = priceData.map(function(d) {
                 return d[priceKey];
@@ -316,13 +318,9 @@
                     trigger: 'axis',
                     formatter: function(params) {
                         var idx = params[0].dataIndex;
-                        var timeStart = new Date(priceData[idx].time_start);
-                        var timeEnd = new Date(priceData[idx].time_end);
-                        var sh = timeStart.getHours();
-                        var sm = timeStart.getMinutes();
-                        var eh = timeEnd.getHours();
-                        var em = timeEnd.getMinutes();
-                        var timeRange = (sh < 10 ? '0' : '') + sh + ':' + (sm < 10 ? '0' : '') + sm + ' - ' + (eh < 10 ? '0' : '') + eh + ':' + (em < 10 ? '0' : '') + em;
+                        var timeStart = moment(priceData[idx].time_start);
+                        var timeEnd = moment(priceData[idx].time_end);
+                        var timeRange = timeStart.format('HH:mm') + ' - ' + timeEnd.format('HH:mm');
 
                         return timeRange + '<br/>' + params[0].marker + params[0].seriesName + ': ' + params[0].value.toFixed(5) + ' ' + currentCurrency;
                     }
@@ -388,16 +386,21 @@
                         data: currentPriceIndex >= 0 ? [{
                             coord: [currentPriceIndex, prices[currentPriceIndex]],
                             symbol: 'pin',
-                            symbolSize: 50,
+                            symbolSize: 100,
+                            symbolOffset: [0, -50],
                             itemStyle: {
-                                color: '#ff6b6b'
+                                color: prices[currentPriceIndex] <= avgPrice ? '#10b981' : '#ef4444'
                             },
                             label: {
                                 show: true,
-                                formatter: 'NOW',
+                                formatter: function(params) {
+                                    var price = prices[currentPriceIndex];
+                                    return 'NOW\n' + price.toFixed(2) + ' ' + (currentCurrency === 'SEK' ? 'kr' : '€');
+                                },
                                 color: '#fff',
-                                fontSize: 10,
-                                fontWeight: 'bold'
+                                fontSize: 12,
+                                fontWeight: 'bold',
+                                lineHeight: 18
                             }
                         }] : []
                     }
@@ -407,10 +410,10 @@
                     data: avgLine,
                     lineStyle: {
                         type: 'dashed',
-                        color: '#ffa500',
+                        color: '#3b82f6',
                         width: 3
                     },
-                    itemStyle: { color: '#ffa500' },
+                    itemStyle: { color: '#3b82f6' },
                     symbol: 'none',
                     z: 3
                 }]
@@ -424,39 +427,50 @@
         }
 
         function scheduleNextRefresh() {
-            var now = new Date();
-            var minutes = now.getMinutes();
-            var seconds = now.getSeconds();
-            var milliseconds = now.getMilliseconds();
+            var now = moment();
+            var todayDate = now.format('YYYY-MM-DD');
 
-            var minutesToNext = 15 - (minutes % 15);
-            if (minutesToNext === 15 && seconds === 0 && milliseconds === 0) {
-                minutesToNext = 0;
+            if (currentDate && currentDate !== todayDate) {
+                console.log('Day has changed! Reloading data...');
+                loadPriceData();
+                return;
             }
 
-            var millisecondsToNext = (minutesToNext * 60 - seconds) * 1000 - milliseconds;
+            var nextQuarter = moment(now).startOf('minute');
+            var minutes = now.minutes();
+            var minutesToNext = 15 - (minutes % 15);
+            nextQuarter.add(minutesToNext, 'minutes');
+
+            var millisecondsToNext = nextQuarter.diff(now);
 
             if (millisecondsToNext <= 0) {
                 millisecondsToNext = 1000;
             }
 
-            console.log('Next refresh in', Math.round(millisecondsToNext / 1000), 'seconds at',
-                new Date(now.getTime() + millisecondsToNext).toLocaleTimeString());
+            console.log('Next refresh in', Math.round(millisecondsToNext / 1000), 'seconds at', nextQuarter.format('HH:mm:ss'));
 
             refreshTimeout = setTimeout(function() {
-                console.log('Auto-refreshing chart at', new Date().toLocaleTimeString());
-                updateChart();
+                console.log('Auto-refreshing chart at', moment().format('HH:mm:ss'));
+
+                var checkDate = moment().format('YYYY-MM-DD');
+
+                if (currentDate !== checkDate) {
+                    console.log('Day changed during refresh! Reloading data...');
+                    loadPriceData();
+                } else {
+                    updateChart();
+                }
             }, millisecondsToNext);
         }
 
         function updateStats(prices) {
-            var now = new Date();
+            var now = moment();
             var currentPriceIndex = 0;
 
             for (var i = 0; i < priceData.length; i++) {
-                var startTime = new Date(priceData[i].time_start);
-                var endTime = new Date(priceData[i].time_end);
-                if (now >= startTime && now < endTime) {
+                var startTime = moment(priceData[i].time_start);
+                var endTime = moment(priceData[i].time_end);
+                if (now.isSameOrAfter(startTime) && now.isBefore(endTime)) {
                     currentPriceIndex = i;
                     break;
                 }
